@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Me control</title>
+<style>
+  :root { --bg:#F4F3EF; --card:#fff; --ink:#17191F; --mute:#5C6170; --line:#DEDCD5; --teal:#0E7C6B; --tealbg:#E3F2EE; --red:#C2410C; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  .wrap { max-width: 1232px; margin: 0 auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  h1 { margin: 0; font-size: 22px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; font-weight: 600; font-size: 13px; background: #FBE3DA; color: #8A2E0A; }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .pill.on { background: var(--tealbg); color: #0A5C50; }
+  .main { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .stage { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .video { position: relative; aspect-ratio: 16/9; background: #1D2230; border-radius: 18px; overflow: hidden; }
+  #remote { width: 100%; height: 100%; object-fit: contain; background: #1D2230; }
+  #self { position: absolute; right: 12px; bottom: 12px; width: 22%; min-width: 120px; aspect-ratio: 4/3; object-fit: cover; border: 2px solid #fff; border-radius: 10px; background: #2E3547; transform: scaleX(-1); }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #C9CFDB; font-size: 16px; text-align: center; padding: 20px; pointer-events: none; }
+  @media (max-width: 600px) {
+    .video { aspect-ratio: 4/3; }
+    #self { min-width: 0; width: 30%; right: 8px; bottom: 8px; }
+    #msg { padding: 16px 16px 34%; }
+  }
+  .bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; }
+  button { font: inherit; min-height: 46px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; font-weight: 500; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible { outline: 3px solid #E0684B; outline-offset: 2px; }
+  .primary { background: var(--teal); border-color: var(--teal); color: #fff; font-weight: 600; }
+  .danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+  .off { background: #FBE3DA; }
+  aside { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 17px; }
+  .hint { margin: 0; color: var(--mute); font-size: 13px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(3, 60px); gap: 8px; justify-content: center; margin: 14px 0; touch-action: none; user-select: none; }
+  .pad button { padding: 0; font-size: 22px; background: var(--bg); }
+  .pad .c { font-size: 12px; font-weight: 600; background: var(--tealbg); color: #0A5C50; border-color: var(--teal); }
+  .read { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .read div { background: var(--bg); border-radius: 10px; padding: 8px 12px; }
+  .read b { display: block; font-size: 22px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+  .row span:first-child { color: var(--mute); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Mini Me</h1><p class="hint">Control page</p></div>
+    <span class="pill" id="robotPill">Robot offline</span>
+  </header>
+
+  <div class="main">
+    <section class="stage">
+      <div class="video">
+        <video id="remote" autoplay playsinline></video>
+        <video id="self" autoplay playsinline muted></video>
+        <div id="msg">Press Knock to visit home</div>
+      </div>
+      <div class="bar">
+        <button id="knockBtn" class="primary">Knock</button>
+        <button id="micBtn" disabled>Mic on</button>
+        <button id="camBtn" disabled>Camera on</button>
+        <button id="hangBtn" class="danger" disabled>End call</button>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>Move the head</h2>
+        <p class="hint">Hold a button, or use the arrow keys. C centres.</p>
+        <div class="pad" id="pad">
+          <span></span><button data-d="0,1" aria-label="Look up">▲</button><span></span>
+          <button data-d="1,0" aria-label="Look left">◀</button><button class="c" id="centerBtn">Centre</button><button data-d="-1,0" aria-label="Look right">▶</button>
+          <span></span><button data-d="0,-1" aria-label="Look down">▼</button><span></span>
+        </div>
+        <div class="read"><div><span class="hint">Pan</span><b id="pan">–</b></div><div><span class="hint">Tilt</span><b id="tilt">–</b></div></div>
+      </div>
+      <div class="card">
+        <h2>Status</h2>
+        <div class="row"><span>Server</span><span id="srv">connecting…</span></div>
+        <div class="row"><span>Call</span><span id="callState">idle</span></div>
+        <div class="row"><span>Servos</span><span id="servoMode">–</span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="/shared.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const remote = $('remote'), self = $('self');
+  let local = null, conn = null, inCall = false;
+  const STEP = 3;      // degrees per nudge
+  const REPEAT = 80;   // ms between nudges while a button is held
+
+  const msg = (t) => { $('msg').textContent = t || ''; $('msg').style.display = t ? 'flex' : 'none'; };
+  const callState = (t) => { $('callState').textContent = t; };
+
+  function setCallButtons(active) {
+    $('knockBtn').disabled = active;
+    $('hangBtn').disabled = !active;
+    $('micBtn').disabled = !active;
+    $('camBtn').disabled = !active;
+  }
+
+  function endCall(sendBye) {
+    if (sendBye) signal.send({ type: 'bye' });
+    if (conn) { conn.close(); conn = null; }
+    MiniMe.stopStream(local); local = null;
+    self.srcObject = null; remote.srcObject = null;
+    inCall = false;
+    setCallButtons(false);
+    callState('idle');
+    msg('Press Knock to visit home');
+  }
+
+  async function knock() {
+    try {
+      local = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (err) {
+      msg('Could not open your camera or mic. Use the https:// address and allow access.');
+      return;
+    }
+    self.srcObject = local;
+    inCall = true;
+    setCallButtons(true);
+    callState('knocking');
+    msg('Knock knock… the family hears you coming');
+    signal.send({ type: 'knock' });
+  }
+
+  async function startOffer() {
+    conn = MiniMe.peer(signal.send, (stream) => {
+      remote.srcObject = stream;
+      msg('');
+    }, (state) => {
+      callState(state);
+      if (state === 'failed') { endCall(true); msg('Connection failed. Check that both devices are on Tailscale, then knock again.'); }
+    });
+    local.getTracks().forEach((t) => conn.pc.addTrack(t, local));
+    const offer = await conn.pc.createOffer();
+    await conn.pc.setLocalDescription(offer);
+    signal.send({ type: 'offer', sdp: conn.pc.localDescription });
+    callState('connecting');
+  }
+
+  const signal = MiniMe.connect('control', async (m) => {
+    switch (m.type) {
+      case 'status':
+        $('robotPill').textContent = m.robotOnline ? 'Robot online' : 'Robot offline';
+        $('robotPill').classList.toggle('on', m.robotOnline);
+        if (m.head) showHead(m.head);
+        break;
+      case 'robot-offline': endCall(false); msg('The robot is offline. Ask the family to plug it in.'); break;
+      case 'ready': if (inCall && local) startOffer(); break;
+      case 'answer': if (conn) await conn.setRemote(m.sdp); break;
+      case 'ice': if (conn && m.candidate) conn.addIce(m.candidate).catch(console.error); break;
+      case 'head': showHead(m); break;
+      case 'bye': if (inCall) { endCall(false); msg('The call ended'); } break;
+      case 'replaced': msg('This control page was opened somewhere else.'); break;
+    }
+  }, (online) => { $('srv').textContent = online ? 'connected' : 'reconnecting…'; });
+
+  function showHead(h) {
+    $('pan').textContent = h.pan + '°';
+    $('tilt').textContent = h.tilt + '°';
+    $('servoMode').textContent = h.mock ? 'mock (no board found)' : 'PCA9685';
+  }
+
+  // Head controls: hold to keep moving.
+  let holdTimer = null;
+  function nudge(dx, dy) { signal.send({ type: 'head', dpan: dx * STEP, dtilt: dy * STEP }); }
+  function startHold(dx, dy) { stopHold(); nudge(dx, dy); holdTimer = setInterval(() => nudge(dx, dy), REPEAT); }
+  function stopHold() { clearInterval(holdTimer); holdTimer = null; }
+
+  document.querySelectorAll('#pad [data-d]').forEach((b) => {
+    const [dx, dy] = b.dataset.d.split(',').map(Number);
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); startHold(dx, dy); });
+    b.addEventListener('pointerup', stopHold);
+    b.addEventListener('pointercancel', stopHold);
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nudge(dx, dy); } });
+  });
+  $('centerBtn').addEventListener('click', () => signal.send({ type: 'center' }));
+
+  const KEYS = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [1, 0], ArrowRight: [-1, 0] };
+  const held = new Set();
+  addEventListener('keydown', (e) => {
+    if (e.key === 'c' || e.key === 'C') { signal.send({ type: 'center' }); return; }
+    const d = KEYS[e.key];
+    if (!d) return;
+    e.preventDefault();
+    if (held.has(e.key)) return;
+    held.add(e.key);
+    startHold(d[0], d[1]);
+  });
+  addEventListener('keyup', (e) => { if (KEYS[e.key]) { held.delete(e.key); if (!held.size) stopHold(); } });
+  addEventListener('blur', () => { held.clear(); stopHold(); });
+
+  $('knockBtn').addEventListener('click', knock);
+  $('hangBtn').addEventListener('click', () => endCall(true));
+  $('micBtn').addEventListener('click', () => {
+    const t = local && local.getAudioTracks()[0]; if (!t) return;
+    t.enabled = !t.enabled; $('micBtn').textContent = t.enabled ? 'Mic on' : 'Mic off'; $('micBtn').classList.toggle('off', !t.enabled);
+  });
+  $('camBtn').addEventListener('click', () => {
+    const t = local && local.getVideoTracks()[0]; if (!t) return;
+    t.enabled = !t.enabled; $('camBtn').textContent = t.enabled ? 'Camera on' : 'Camera off'; $('camBtn').classList.toggle('off', !t.enabled);
+  });
+}
+</script>
+</body>
+</html>

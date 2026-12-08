@@ -1,0 +1,23 @@
+{
+  "name": "mini-me",
+  "version": "1.0.0",
+  "description": "Mini Me telepresence robot: Raspberry Pi server, robot face page and remote control page",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "servo": "node tools/servo-test.js",
+    "test": "node --test test/servo.test.js test/server.test.js",
+    "test:browser": "python3 test/e2e.py"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "i2c-bus": "^5.2.3"
+  }
+}

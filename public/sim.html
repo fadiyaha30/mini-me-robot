@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Me simulator</title>
+<style>
+  :root { --bg:#F4F3EF; --card:#fff; --ink:#17191F; --mute:#5C6170; --line:#DEDCD5; --teal:#0E7C6B; --tealbg:#E3F2EE; --coral:#E0684B; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 18px 16px; display: flex; flex-direction: column; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  h1 { margin: 0; font-size: 22px; }
+  .hint { margin: 0; color: var(--mute); font-size: 13px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 99px; font-weight: 600; font-size: 13px; background: #FBE3DA; color: #8A2E0A; }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .pill.on { background: var(--tealbg); color: #0A5C50; }
+  .pill.info { background: #E8EAF0; color: #3A3F4A; }
+  .main { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .stagecard { flex: 999 1 560px; min-width: 0; background: linear-gradient(#EDEBE4, #DCD9D0); border-radius: 18px; position: relative; overflow: hidden; }
+  aside { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .card h2 { margin: 0 0 8px; font-size: 16px; }
+  button, .btn { font: inherit; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; font-weight: 500; text-decoration: none; display: inline-flex; align-items: center; }
+  .primary { background: var(--teal); border-color: var(--teal); color: #fff; font-weight: 600; }
+  button:focus-visible, .btn:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+
+  /* 3D robot */
+  .scene { height: 540px; perspective: 1400px; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; user-select: none; }
+  .scene:active { cursor: grabbing; }
+  .view { position: relative; width: 0; height: 0; transform-style: preserve-3d; }
+  .g { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+  .face { position: absolute; left: 0; top: 0; backface-visibility: hidden; border: 2px solid #17191F; }
+  .shell { background: #F2EFE8; }
+  .shell.side { background: #E6E2D8; }
+  .base { background: #0E7C6B; }
+  .base.side { background: #0B6758; }
+  .alu { background: #AEB4BF; border-color: #6B7080; }
+  .alu.side { background: #9AA1AD; }
+  .mdf { background: #C9A27A; }
+  .screenwin { position: absolute; background: #12151C; overflow: hidden; border: 2px solid #17191F; border-radius: 3px; }
+  .screenwin iframe { position: absolute; left: 0; top: 0; width: 1024px; height: 600px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .grille { position: absolute; display: flex; gap: 9px; }
+  .grille i { width: 8px; height: 8px; border-radius: 50%; background: #9A9488; }
+  .cam { position: absolute; background: #2B2F38; border: 2px solid #17191F; border-radius: 12px; }
+  .cam::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: #0D1016; box-shadow: 0 0 0 2px #6B7080; }
+  .floor { position: absolute; width: 900px; height: 900px; left: -450px; top: -450px; background: radial-gradient(closest-side, rgba(0,0,0,.18), transparent); }
+
+  .start { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: rgba(244,243,239,.86); text-align: center; padding: 24px; }
+  .start[hidden] { display: none; }
+  .views { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .views button { min-height: 34px; font-size: 13px; background: rgba(255,255,255,.85); }
+
+  .gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .gauges svg { width: 100%; height: auto; display: block; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th { text-align: left; font-size: 12px; color: var(--mute); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  td.r, th.r { text-align: right; }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: 13px; }
+  #log li { padding: 4px 0; border-bottom: 1px solid #EEECE6; display: grid; grid-template-columns: 5.2em 1fr; gap: 8px; }
+  #log time { color: var(--mute); font-variant-numeric: tabular-nums; }
+  label.opt { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin-top: 8px; }
+  label.opt input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--teal); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Mini Me simulator</h1><p class="hint">The real server and servo code, driving a virtual robot. No hardware needed.</p></div>
+    <div class="pills"><span class="pill" id="pRobot">Robot face: off</span><span class="pill" id="pControl">Control page: closed</span><span class="pill info" id="pServo">Servos: –</span></div>
+  </header>
+
+  <div class="main">
+    <section class="stagecard" aria-label="Virtual robot">
+      <div class="scene" id="scene"><div class="view" id="view"></div></div>
+      <div class="views"><button data-v="front">Front</button><button data-v="angle">Angle</button><button data-v="side">Side</button><button data-v="top">Top</button></div>
+      <div class="start" id="start">
+        <h2 style="margin:0;font-size:20px">Start the simulated robot</h2>
+        <p class="hint" style="max-width:420px;font-size:14px">This puts the real robot face page inside the virtual head. When you knock, your browser asks to use the camera and microphone: allow it, just like the Pi's kiosk does automatically.</p>
+        <button class="primary" id="startBtn">Start simulator</button>
+        <button id="watchBtn">Watch the neck only (robot face is on my phone)</button>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>Try it</h2>
+        <p class="hint" style="font-size:14px">Open the control page in another window (or on your phone), press <b>Knock</b>, then move the head.</p>
+        <p style="margin:10px 0 0"><a class="btn" href="/control" target="_blank" rel="noopener">Open control page ↗</a></p>
+        <label class="opt"><input type="checkbox" id="mute" checked><span>Mute the robot's speaker<br><span class="hint">Stops echo and howling while both pages share one laptop. Untick to hear it, with headphones on.</span></span></label>
+      </div>
+      <div class="card">
+        <h2>Neck</h2>
+        <div class="gauges"><svg id="panG" viewBox="0 0 200 130" role="img" aria-label="Pan angle"></svg><svg id="tiltG" viewBox="0 0 200 130" role="img" aria-label="Tilt angle"></svg></div>
+      </div>
+      <div class="card">
+        <h2>What the PCA9685 board would send</h2>
+        <table><thead><tr><th>Channel</th><th class="r">Angle</th><th class="r">Pulse</th><th class="r">Ticks</th></tr></thead>
+        <tbody><tr><td>0 · pan</td><td class="r" id="a0">–</td><td class="r" id="u0">–</td><td class="r" id="t0">–</td></tr>
+        <tr><td>1 · tilt</td><td class="r" id="a1">–</td><td class="r" id="u1">–</td><td class="r" id="t1">–</td></tr></tbody></table>
+        <p class="hint" style="margin-top:8px">50 Hz, 4096 ticks per 20 ms. 500 µs = 0°, 1500 µs = 90°, 2500 µs = 180°.</p>
+      </div>
+      <div class="card">
+        <h2>What's happening</h2>
+        <ul id="log"></ul>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="/shared.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const S = 1.15; // px per mm
+
+  // Build a box from six faces. w, h, d in mm; cls gives the material.
+  function box(parent, w, h, d, cls, opts = {}) {
+    const W = w * S, H = h * S, D = d * S;
+    const g = document.createElement('div');
+    g.className = 'g';
+    const faces = [
+      ['front', W, H, `translate(${-W / 2}px,${-H / 2}px) translateZ(${D / 2}px)`],
+      ['back', W, H, `translate(${-W / 2}px,${-H / 2}px) rotateY(180deg) translateZ(${D / 2}px)`],
+      ['right', D, H, `translate(${-D / 2}px,${-H / 2}px) rotateY(90deg) translateZ(${W / 2}px)`],
+      ['left', D, H, `translate(${-D / 2}px,${-H / 2}px) rotateY(-90deg) translateZ(${W / 2}px)`],
+      ['top', W, D, `translate(${-W / 2}px,${-D / 2}px) rotateX(90deg) translateZ(${H / 2}px)`],
+      ['bottom', W, D, `translate(${-W / 2}px,${-D / 2}px) rotateX(-90deg) translateZ(${H / 2}px)`],
+    ];
+    const out = {};
+    for (const [name, fw, fh, t] of faces) {
+      const f = document.createElement('div');
+      f.className = `face ${cls} ${name === 'front' || name === 'back' ? '' : 'side'}`;
+      f.style.width = fw + 'px'; f.style.height = fh + 'px'; f.style.transform = t;
+      if (opts.radius && (name === 'front' || name === 'back')) f.style.borderRadius = opts.radius + 'px';
+      g.appendChild(f); out[name] = f;
+    }
+    parent.appendChild(g);
+    return { g, faces: out };
+  }
+  function group(parent, transform = '') {
+    const g = document.createElement('div');
+    g.className = 'g'; g.style.transform = transform;
+    parent.appendChild(g); return g;
+  }
+
+  // Robot geometry (mm): base 180x110x180, lid, bearing, neck, head 195x170x70.
+  const view = $('view');
+  const floor = document.createElement('div'); floor.className = 'floor'; floor.style.transform = `translateY(${110 * S / 2 + 6}px) rotateX(90deg)`; view.appendChild(floor);
+  const baseG = group(view);
+  box(baseG, 180, 110, 180, 'base', { radius: 10 });
+  const lid = group(view, `translateY(${-(110 / 2 + 1.5) * S}px)`); box(lid, 180, 3, 180, 'mdf');
+  const bear = group(view, `translateY(${-(110 / 2 + 3 + 4) * S}px)`); box(bear, 102, 8, 102, 'alu');
+  // pan group sits on the bearing and turns about the vertical axis
+  const panG = group(view, '');
+  panG.id = 'panGroup';
+  const panBase = -(110 / 2 + 3 + 8) * S;
+  const plate = group(panG, `translateY(${panBase - 1.5 * S}px)`); box(plate, 110, 3, 110, 'mdf');
+  const tiltBr = group(panG, `translateY(${panBase - (3 + 29) * S}px)`); box(tiltBr, 50, 58, 30, 'alu');
+  // tilt pivot is at the top of the tilt bracket
+  const pivotY = panBase - (3 + 50) * S;
+  const tiltG = group(panG, `translateY(${pivotY}px)`);
+  const uBr = group(tiltG, `translateY(${-14 * S}px)`); box(uBr, 56, 28, 26, 'alu');
+  const headG = group(tiltG, `translateY(${-(28 + 85) * S}px)`);
+  const head = box(headG, 195, 170, 70, 'shell', { radius: 14 });
+
+  // Front of the head: screen window with the real robot face inside, speaker grille, camera on top.
+  const fr = head.faces.front;
+  const win = document.createElement('div'); win.className = 'screenwin';
+  const sw = 155 * S, sh = 86 * S;
+  win.style.cssText = `left:${20 * S}px;top:${25 * S}px;width:${sw}px;height:${sh}px`;
+  fr.appendChild(win);
+  const grille = document.createElement('div'); grille.className = 'grille';
+  grille.style.cssText = `left:50%;transform:translateX(-50%);bottom:${16 * S}px`;
+  grille.innerHTML = '<i></i><i></i><i></i><i></i><i></i><i></i><i></i>';
+  fr.appendChild(grille);
+  const cam = group(headG, `translateY(${-(85 + 8) * S}px) translateZ(${20 * S}px)`);
+  box(cam, 44, 16, 20, 'shell', {});
+  cam.querySelectorAll('.face').forEach((f) => { f.style.background = '#2B2F38'; });
+  const lens = document.createElement('div'); lens.className = 'cam'; lens.style.cssText = `left:${(44 * S - 28) / 2}px;top:${(16 * S - 22) / 2}px;width:28px;height:22px;border:0;background:transparent`;
+  cam.querySelector('.face').appendChild(lens);
+
+  // Camera views: drag to orbit, or pick a preset.
+  const VIEWS = { front: [0, -4], angle: [-32, -14], side: [-88, -6], top: [-20, -62] };
+  let yaw = -32, pitch = -14;
+  const applyView = () => { view.style.transform = `translateY(150px) rotateX(${pitch}deg) rotateY(${yaw}deg)`; };
+  applyView();
+  document.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => { [yaw, pitch] = VIEWS[b.dataset.v]; applyView(); }));
+  let drag = null;
+  $('scene').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, yaw, pitch }; $('scene').setPointerCapture(e.pointerId); });
+  $('scene').addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    yaw = drag.yaw + (e.clientX - drag.x) * 0.4;
+    pitch = Math.max(-80, Math.min(20, drag.pitch - (e.clientY - drag.y) * 0.3));
+    applyView();
+  });
+  $('scene').addEventListener('pointerup', () => { drag = null; });
+
+  // Gauges
+  const polar = (cx, cy, r, deg) => [cx + r * Math.cos((deg * Math.PI) / 180), cy - r * Math.sin((deg * Math.PI) / 180)];
+  const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1); return `M${x0} ${y0}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 0 ${x1} ${y1}`; };
+  function drawPan(t) {
+    const [lo, hi] = t.limits.pan, cx = 100, cy = 100, r = 74;
+    const [nx, ny] = polar(cx, cy, r - 6, t.pan.angle), [tx, ty] = polar(cx, cy, r + 8, t.pan.target);
+    $('panG').innerHTML = `<path d="${arc(cx, cy, r, 0, 180)}" fill="none" stroke="#E2DFD8" stroke-width="12"/>
+      <path d="${arc(cx, cy, r, lo, hi)}" fill="none" stroke="#BFE3DB" stroke-width="12"/>
+      <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#0E7C6B" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="${tx}" cy="${ty}" r="4" fill="#E0684B"/><circle cx="${cx}" cy="${cy}" r="6" fill="#17191F"/>
+      <text x="${cx}" y="20" text-anchor="middle" font-size="12" fill="#5C6170">ahead</text>
+      <text x="4" y="124" font-size="11" fill="#5C6170">right</text><text x="196" y="124" text-anchor="end" font-size="11" fill="#5C6170">left</text>
+      <text x="${cx}" y="128" text-anchor="middle" font-size="13" fill="#17191F">pan <tspan font-weight="700">${t.pan.angle.toFixed(0)}°</tspan></text>`;
+  }
+  function drawTilt(t) {
+    const [lo, hi] = t.limits.tilt, cx = 46, cy = 70, r = 70;
+    const d = (a) => a - 90;
+    const [nx, ny] = polar(cx, cy, r - 6, d(t.tilt.angle)), [tx, ty] = polar(cx, cy, r + 8, d(t.tilt.target));
+    $('tiltG').innerHTML = `<path d="${arc(cx, cy, r, -60, 60)}" fill="none" stroke="#E2DFD8" stroke-width="12"/>
+      <path d="${arc(cx, cy, r, d(lo), d(hi))}" fill="none" stroke="#BFE3DB" stroke-width="12"/>
+      <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#0E7C6B" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="${tx}" cy="${ty}" r="4" fill="#E0684B"/><circle cx="${cx}" cy="${cy}" r="6" fill="#17191F"/>
+      <text x="${cx + r + 14}" y="74" font-size="11" fill="#5C6170">level</text>
+      <text x="100" y="128" text-anchor="middle" font-size="13" fill="#17191F">tilt <tspan font-weight="700">${t.tilt.angle.toFixed(0)}°</tspan></text>`;
+  }
+
+  let tele = null;
+  function onServo(t) {
+    tele = t;
+    // Same meaning as the real robot: pan > 90 turns to the robot's left, tilt > 90 looks up.
+    panG.style.transform = `rotateY(${t.pan.angle - 90}deg)`;
+    tiltG.style.transform = `translateY(${pivotY}px) rotateX(${t.tilt.angle - 90}deg)`;
+    drawPan(t); drawTilt(t);
+    $('a0').textContent = t.pan.angle.toFixed(1) + '°'; $('u0').textContent = t.pan.us + ' µs'; $('t0').textContent = t.pan.ticks;
+    $('a1').textContent = t.tilt.angle.toFixed(1) + '°'; $('u1').textContent = t.tilt.us + ' µs'; $('t1').textContent = t.tilt.ticks;
+    $('pServo').textContent = t.mock ? 'Servos: simulated' : 'Servos: real PCA9685';
+  }
+
+  function log(text, at) {
+    const li = document.createElement('li');
+    const tm = document.createElement('time');
+    tm.textContent = new Date(at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    const sp = document.createElement('span'); sp.textContent = text;
+    li.append(tm, sp);
+    $('log').prepend(li);
+    while ($('log').children.length > 40) $('log').lastChild.remove();
+  }
+
+  MiniMe.connect('sim', (m) => {
+    if (m.type === 'servo') onServo(m);
+    if (m.type === 'event') log(m.text, m.at);
+  }, (online) => { log(online ? 'connected to the server' : 'server not reachable, retrying…'); });
+
+  // Status pills from /health
+  async function health() {
+    try {
+      const h = await (await fetch('/health')).json();
+      $('pRobot').textContent = h.robotOnline ? 'Robot face: running' : 'Robot face: off';
+      $('pRobot').classList.toggle('on', h.robotOnline);
+      $('pControl').textContent = h.controlOnline ? 'Control page: open' : 'Control page: closed';
+      $('pControl').classList.toggle('on', h.controlOnline);
+    } catch (_) {}
+  }
+  health(); setInterval(health, 1500);
+
+  // Start: load the real robot face inside the head's screen (after a click, so sound may play).
+  let frame = null;
+  $('startBtn').addEventListener('click', () => {
+    frame = document.createElement('iframe');
+    frame.src = '/robot?embedded=1';
+    frame.title = 'Robot face';
+    frame.allow = 'camera; microphone; autoplay';
+    frame.style.transform = `scale(${sw / 1024})`;
+    win.appendChild(frame);
+    $('start').hidden = true;
+    log('robot face started inside the virtual head');
+  });
+
+  // Watch-only: the robot face runs on another device (a phone), so don't take its place.
+  $('watchBtn').addEventListener('click', () => {
+    win.innerHTML = '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#9AA3B5;font:600 15px system-ui;padding:12px">Robot face is on your phone</div>';
+    $('start').hidden = true;
+    log('watching the neck only; the robot face runs on another device');
+  });
+
+  // Keep the robot's speaker muted while the box is ticked.
+  setInterval(() => {
+    try {
+      const v = frame && frame.contentDocument && frame.contentDocument.getElementById('remote');
+      if (v) v.muted = $('mute').checked;
+    } catch (_) {}
+  }, 300);
+}
+</script>
+</body>
+</html>

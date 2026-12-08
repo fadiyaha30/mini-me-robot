@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Me robot face</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #12151C; color: #E8EBF2; font-family: system-ui, sans-serif; overflow: hidden; cursor: none; }
+  .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 7vh; }
+  body[data-state="idle"] #idle, body[data-state="knock"] #knock, body[data-state="connecting"] #knock, body[data-state="live"] #live { display: flex; }
+
+  .eyes { display: flex; gap: 16vw; }
+  .eye { width: 14vw; height: 26vh; border-radius: 7vw; background: #7FE0CF; animation: blink 6s infinite; transform-origin: center; }
+  @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } }
+  .line1 { font-size: 4.2vh; font-weight: 600; margin: 0; }
+  .line2 { font-size: 2.8vh; color: #9AA3B5; margin: 0; }
+
+  #knock { flex-direction: row; gap: 8vw; }
+  .round { width: 15vw; height: 15vw; border-radius: 50%; background: #FFC857; display: flex; justify-content: center; padding-top: 2.5vw; box-sizing: border-box; }
+  .round i { width: 5.5vw; height: 5.5vw; border-radius: 50%; background: #12151C; }
+  .knocktext { max-width: 40vw; }
+  .tag { color: #FFC857; font-weight: 700; letter-spacing: .08em; font-size: 2.6vh; margin: 0; }
+  .big { font-size: 6.5vh; font-weight: 700; line-height: 1.15; margin: 1.5vh 0; }
+  #count { color: #FFC857; font-weight: 700; }
+
+  #live { background: #000; }
+  #remote { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  #liveTag { position: fixed; top: 3vh; left: 3vh; padding: 1vh 2vh; border-radius: 99px; background: rgba(0,0,0,.55); font-size: 2.4vh; font-weight: 600; }
+  #liveTag::before { content: ""; display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: 50%; background: #FF6B57; margin-right: 1vh; }
+  #offline { position: fixed; bottom: 2vh; right: 2vh; font-size: 2vh; color: #FF9F8A; display: none; }
+  /* Phones and normal browsers block sound until the screen is tapped; the Pi's kiosk never shows this. */
+  #wake { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 3vh; background: rgba(18,21,28,.95); cursor: pointer; text-align: center; padding: 4vh; }
+  body.needs-wake #wake { display: flex; }
+  #wake .btn { font: 600 3.6vh system-ui, sans-serif; color: #12151C; background: #7FE0CF; border: 0; border-radius: 99px; padding: 2.2vh 5vh; cursor: pointer; }
+  #wake .rotate { display: none; }
+  @media (orientation: portrait) { #wake .rotate { display: block; } }
+  body.offline #offline { display: block; }
+</style>
+</head>
+<body data-state="idle">
+  <section class="screen" id="idle">
+    <div class="eyes"><div class="eye"></div><div class="eye"></div></div>
+    <div style="text-align:center">
+      <p class="line1">Faya is away</p>
+      <p class="line2">You'll hear a knock before Faya joins</p>
+    </div>
+  </section>
+
+  <section class="screen" id="knock">
+    <div class="eyes" style="gap:3vw"><div class="round"><i></i></div><div class="round"><i></i></div></div>
+    <div class="knocktext">
+      <p class="tag">KNOCK KNOCK</p>
+      <p class="big">Faya is calling from Japan</p>
+      <p class="line2" id="knockLine">Joining in <span id="count">3</span> seconds</p>
+      <p class="line2" style="margin-top:1.5vh">Not a good time? Slide the camera shutter closed.</p>
+    </div>
+  </section>
+
+  <section class="screen" id="live">
+    <video id="remote" autoplay playsinline></video>
+    <div id="liveTag">Live from Japan</div>
+  </section>
+
+  <div id="offline">Reconnecting…</div>
+
+  <div id="wake" role="button" tabindex="0" aria-label="Tap to wake Mini Me">
+    <div class="eyes" style="gap:8vw"><div class="eye" style="width:8vw;height:14vh"></div><div class="eye" style="width:8vw;height:14vh"></div></div>
+    <button class="btn" type="button">Tap to wake Mini Me</button>
+    <p class="line2">Allow the camera and microphone when asked. The screen stays on while this page is open.</p>
+    <p class="line2 rotate">Turn the phone sideways for the best view.</p>
+  </div>
+
+<script src="/shared.js"></script>
+<script>
+{
+  const remote = document.getElementById('remote');
+  const knockLine = document.getElementById('knockLine');
+  const KNOCK_LINE = knockLine.innerHTML;
+  let local = null;
+  let conn = null;
+  let countdown = null;
+  let knockTimer = null;
+  let callId = 0;   // bumps on every knock and hang-up, so stale async work is dropped
+  let audio = null;
+  let wakeLock = null;
+  const embedded = new URLSearchParams(location.search).has('embedded'); // inside the simulator
+
+  const setState = (s) => { document.body.dataset.state = s; };
+
+  // Keep the screen on (phones). Harmless on the Pi, where blanking is already off.
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (_) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+
+  // Sound needs one tap in a normal browser. The Pi's kiosk flag allows it without one.
+  try { audio = new AudioContext(); } catch (_) {}
+  if (!embedded && audio && audio.state !== 'running') document.body.classList.add('needs-wake');
+  async function wake() {
+    try { if (audio) await audio.resume(); } catch (_) {}
+    document.body.classList.remove('needs-wake');
+    keepAwake();
+    if (remote.srcObject) remote.play().catch(() => {});
+    // Ask for camera and mic now, so later knocks don't stop to ask.
+    if (!local) {
+      try { MiniMe.stopStream(await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true })); } catch (err) { console.warn('camera/mic permission:', err.name); }
+    }
+  }
+  document.getElementById('wake').addEventListener('click', wake);
+  document.getElementById('wake').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') wake(); });
+  keepAwake();
+
+  // Two soft double-knocks, made with Web Audio so no sound file is needed.
+  function playKnock() {
+    try {
+      audio = audio || new AudioContext();
+      const t0 = audio.currentTime + 0.05;
+      [0, 0.18, 0.7, 0.88].forEach((offset) => {
+        const osc = audio.createOscillator();
+        const gain = audio.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(180, t0 + offset);
+        osc.frequency.exponentialRampToValueAtTime(70, t0 + offset + 0.12);
+        gain.gain.setValueAtTime(0.0001, t0 + offset);
+        gain.gain.exponentialRampToValueAtTime(0.9, t0 + offset + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + 0.15);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(t0 + offset);
+        osc.stop(t0 + offset + 0.2);
+      });
+    } catch (err) { console.warn('knock sound failed', err); }
+  }
+
+  function hangUp() {
+    callId += 1;
+    clearInterval(countdown);
+    clearTimeout(knockTimer);
+    if (conn) { conn.close(); conn = null; }
+    MiniMe.stopStream(local); local = null;
+    remote.srcObject = null;
+    knockLine.innerHTML = KNOCK_LINE;
+    setState('idle');
+  }
+
+  async function onKnock(delayMs) {
+    hangUp();
+    const id = callId;
+    setState('knock');
+    playKnock();
+    let left = Math.round(delayMs / 1000);
+    const count = () => knockLine.querySelector('#count');
+    count().textContent = left;
+    countdown = setInterval(() => {
+      left -= 1;
+      if (count()) count().textContent = Math.max(left, 0);
+    }, 1000);
+    // Turn the camera on during the countdown so it is warm when Faya appears.
+    const started = Date.now();
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        // 640x480 keeps the Pi 4's software video encoder comfortable; try 1280x720 once everything works.
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 }, facingMode: 'user' },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (err) {
+      console.warn('camera/mic not available:', err.name);
+    }
+    if (id !== callId) { MiniMe.stopStream(stream); return; } // hung up while the camera was starting
+    local = stream;
+    knockTimer = setTimeout(() => {
+      if (id !== callId) return;
+      clearInterval(countdown);
+      setState('connecting');
+      knockLine.textContent = 'Connecting…';
+      signal.send({ type: 'ready' });
+    }, Math.max(0, delayMs - (Date.now() - started)));
+  }
+
+  async function onOffer(sdp) {
+    if (document.body.dataset.state !== 'connecting') return; // no knock in progress: ignore
+    if (conn) conn.close();
+    conn = MiniMe.peer(signal.send, (stream) => {
+      if (remote.srcObject !== stream) remote.srcObject = stream; // audio and video tracks arrive separately
+      remote.play().catch((err) => {
+        // Only a real autoplay block needs a tap; an interrupted play() is harmless.
+        if (err.name === 'NotAllowedError' && !embedded) document.body.classList.add('needs-wake');
+      });
+      setState('live');
+    }, (state) => {
+      if (state === 'failed' || state === 'closed') hangUp();
+    });
+    if (local) local.getTracks().forEach((t) => conn.pc.addTrack(t, local));
+    await conn.setRemote(sdp);
+    const answer = await conn.pc.createAnswer();
+    await conn.pc.setLocalDescription(answer);
+    signal.send({ type: 'answer', sdp: conn.pc.localDescription });
+  }
+
+  const signal = MiniMe.connect('robot', async (msg) => {
+    switch (msg.type) {
+      case 'knock': onKnock(msg.delayMs || 3000); break;
+      case 'offer': onOffer(msg.sdp); break;
+      case 'ice': if (conn && msg.candidate) conn.addIce(msg.candidate).catch(console.error); break;
+      case 'bye': hangUp(); break;
+    }
+  }, (online) => {
+    document.body.classList.toggle('offline', !online);
+  });
+}
+</script>
+</body>
+</html>
